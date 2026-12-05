@@ -112,52 +112,46 @@ function buy(i){if(data.coins<weapons[i][1])return toast('NO TIENES SUFICIENTES 
 function startLevel(n){if(n>data.unlocked)return;closePanels();level=n;goal=Math.min(10+Math.floor((n-1)*.8),25);hits=0;shots=0;started=Date.now();targets=[];document.getElementById('game').style.display='block';document.getElementById('levelLabel').textContent='NIVEL '+n+' • '+scenes[n-1][0]+' • '+(n<=5?'SHOOTING RANGE':'AIM TRAINER');canvas=document.getElementById('arena');ctx=canvas.getContext('2d');canvas.onclick = handleArenaClick;resize();for(let i=0;i<goal;i++){   targets.push(makeTarget()); }  if(level >= 5){   let bombCount = Math.min(4,1+Math.floor((level-5)/4));    for(let i=0;i<bombCount;i++){     targets.push(makeBomb());   } }draw();if(animationId)cancelAnimationFrame(animationId);lastFrame=0;animateTargets(0);if(timer)clearInterval(timer);timer=setInterval(updateHud,200)}
 function resize(){let r=canvas.getBoundingClientRect();canvas.width=Math.max(300,Math.floor(r.width*devicePixelRatio));canvas.height=Math.max(240,Math.floor(r.height*devicePixelRatio));ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);draw()}
 function makeTarget(){
- function makeBomb(){
-  let w = canvas.clientWidth || 600;
-  let h = canvas.clientHeight || 450;
-  let angle = Math.random()*Math.PI*2;
-  let speed = 40+Math.random()*55+level*2;
+  const w=canvas.clientWidth||600;
+  const h=canvas.clientHeight||450;
+  const kind=targetKinds[(level-1)%targetKinds.length];
+  const r=Math.max(13,23-level*.32);
+  const angle=Math.random()*Math.PI*2;
+  const speed=35+Math.random()*45+level*2;
+  const hp=level>=5?getTargetHealth():1;
 
   return {
-    type: 'bomb',
-    x: 48+Math.random()*(w-96),
-    y: 48+Math.random()*(h-96),
-    r: 19,
-    phase: Math.random()*6.28,
-    vx: Math.cos(angle)*speed,
-    vy: Math.sin(angle)*speed,
-    spin: (Math.random()-.5)*1.5,
-    rotation: 0,
-    amp: 2
+    type:'target',
+    x:48+Math.random()*(w-96),
+    y:48+Math.random()*(h-96),
+    r,kind,hp,maxHp:hp,
+    phase:Math.random()*6.28,
+    vx:Math.cos(angle)*speed,
+    vy:Math.sin(angle)*speed,
+    spin:(Math.random()-.5)*2.2,
+    rotation:Math.random()*6.28,
+    amp:2+Math.random()*4
   };
 }
-  let w = canvas.clientWidth || 600;
-  let h = canvas.clientHeight || 450;
-  let kind = targetKinds[(level-1)%targetKinds.length];
-  let r = Math.max(13,23-level*.32);
-  let angle = Math.random()*Math.PI*2;
-  let speed = 35+Math.random()*45+level*2;
-  let hp = level >= 5 ? getTargetHealth() : 1;
+
+function makeBomb(){
+  const w=canvas.clientWidth||600;
+  const h=canvas.clientHeight||450;
+  const angle=Math.random()*Math.PI*2;
+  const speed=40+Math.random()*55+level*2;
 
   return {
-    type: 'target',
-    x: 48+Math.random()*(w-96),
-    y: 48+Math.random()*(h-96),
-    r,
-    kind,
-    hp,
-    maxHp: hp,
-    phase: Math.random()*6.28,
-    vx: Math.cos(angle)*speed,
-    vy: Math.sin(angle)*speed,
-    spin: (Math.random()-.5)*2.2,
-    rotation: Math.random()*6.28,
-    amp: 2+Math.random()*4
+    type:'bomb',
+    x:48+Math.random()*(w-96),
+    y:48+Math.random()*(h-96),
+    r:19,
+    phase:Math.random()*6.28,
+    vx:Math.cos(angle)*speed,
+    vy:Math.sin(angle)*speed,
+    spin:(Math.random()-.5)*1.5,
+    rotation:0,
+    amp:2
   };
-} let w=canvas.clientWidth||600,h=canvas.clientHeight||450;
- let kind=targetKinds[(level-1)%targetKinds.length];
- let r=Math.max(13,23-level*.32);
- let angle=Math.random()*Math.PI*2,speed=35+Math.random()*45+level*2;return{x:48+Math.random()*(w-96),y:48+Math.random()*(h-96),r,kind,phase:Math.random()*6.28,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,spin:(Math.random()-.5)*2.2,rotation:Math.random()*6.28,amp:2+Math.random()*4};
 }
 function polygonPath(c,x,y,r,sides,rotation=-Math.PI/2){
  c.beginPath();for(let i=0;i<sides;i++){let a=rotation+i*Math.PI*2/sides,px=x+Math.cos(a)*r,py=y+Math.sin(a)*r;i?c.lineTo(px,py):c.moveTo(px,py)}c.closePath();
@@ -267,90 +261,62 @@ function animateTargets(now){
 }
 function updateHud(){let sec=Math.floor((Date.now()-started)/1000);document.getElementById('hud').textContent=`${hits} / ${goal} • ${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')} • ${shots?Math.round(hits/shots*100):100}%`}
 function handleArenaClick(e) {
-  if(document.getElementById('game').style.display === 'none') return;
+  if(document.getElementById('game').style.display==='none') return;
 
-  const rect = canvas.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
+  const rect=canvas.getBoundingClientRect();
+  const x=e.clientX-rect.left;
+  const y=e.clientY-rect.top;
 
   shots++;
 
-  const idx = targets.findIndex(t => {
-    const tx = t.x + Math.sin(t.phase)*t.amp;
-    const ty = t.y + Math.cos(t.phase*.8)*t.amp;
-
-    return Math.hypot(tx-x,ty-y) <= t.r+5;
+  const idx=targets.findIndex(t=>{
+    const tx=t.x+Math.sin(t.phase)*t.amp;
+    const ty=t.y+Math.cos(t.phase*.8)*t.amp;
+    return Math.hypot(tx-x,ty-y)<=t.r+5;
   });
 
-  if(idx >= 0){
-    const target = targets[idx];
+  if(idx>=0){
+    const target=targets[idx];
 
-    if(target.type === 'bomb'){
+    if(target.type==='bomb'){
       failLevel();
       return;
     }
 
-    target.hp -= getWeaponDamage();
+    target.hp-=getWeaponDamage();
 
-    if(target.hp <= 0){
+    if(target.hp<=0){
       targets.splice(idx,1);
       hits++;
 
-      if(hits >= goal){
+      if(hits>=goal){
         finishLevel();
         return;
       }
 
       toast('¡OBJETIVO ELIMINADO!');
-    } else {
+    }else{
       toast('VIDA RESTANTE: '+target.hp+' HP');
     }
-  } else {
+  }else{
     toast('¡INTENTA OTRA VEZ!');
   }
 
   draw();
   updateHud();
-}  if (document.getElementById('game').style.display === 'none') return;
+}
+
 function failLevel(){
   clearInterval(timer);
-  timer = null;
+  timer=null;
 
   if(animationId) cancelAnimationFrame(animationId);
-  animationId = null;
+  animationId=null;
 
-  document.getElementById('game').style.display = 'none';
+  document.getElementById('game').style.display='none';
 
   toast('¡BOMBA! NIVEL FALLIDO');
-
-  setTimeout(() => openPanel('levels'),1000);
-}
-  const rect = canvas.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-
-  shots++;
-
-  const idx = targets.findIndex(t => {
-    const tx = t.x + Math.sin(t.phase) * t.amp;
-    const ty = t.y + Math.cos(t.phase * .8) * t.amp;
-    return Math.hypot(tx - x, ty - y) <= t.r + 5;
-  });
-
-  if (idx >= 0) {
-    hits++;
-    targets.splice(idx, 1);
-
-    if (hits >= goal) {
-      finishLevel();
-      return;
-    }
-  } else {
-    toast('¡INTENTA OTRA VEZ!');
-  }
-
-  draw();
-  updateHud();
+  setTimeout(()=>openPanel('levels'),1000);
 }
 function finishLevel(){clearInterval(timer);timer=null;if(animationId)cancelAnimationFrame(animationId);animationId=null;let sec=(Date.now()-started)/1000,acc=shots?hits/shots:1;let reward=Math.max(20,Math.round(100*acc+Math.max(0,70-sec)));data.coins+=reward;if(!data.completed.includes(level))data.completed.push(level);data.unlocked=Math.max(data.unlocked,Math.min(20,level+1));data.records[level]={hits,shots,time:sec};save();document.getElementById('game').style.display='none';toast(`¡NIVEL COMPLETADO! +${reward} MONEDAS`);setTimeout(()=>openPanel('levels'),700)}
 function exitGame(){clearInterval(timer);timer=null;if(animationId)cancelAnimationFrame(animationId);animationId=null;document.getElementById('game').style.display='none'}
