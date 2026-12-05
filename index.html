@@ -167,7 +167,36 @@ function animateTargets(now){
  draw();animationId=requestAnimationFrame(animateTargets);
 }
 function updateHud(){let sec=Math.floor((Date.now()-started)/1000);document.getElementById('hud').textContent=`${hits} / ${goal} • ${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')} • ${shots?Math.round(hits/shots*100):100}%`}
-canvas?.addEventListener('click',e=>{if(document.getElementById('game').style.display==='none')return;let r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;shots++;let idx=targets.findIndex(t=>Math.hypot(t.x-x,t.y-y)<=t.r);if(idx>=0){hits++;targets.splice(idx,1);if(hits>=goal){finishLevel();return}}else toast('¡INTENTA OTRA VEZ!');draw();updateHud()});
+function handleArenaClick(e) {
+  if (document.getElementById('game').style.display === 'none') return;
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  shots++;
+
+  const idx = targets.findIndex(t => {
+    const tx = t.x + Math.sin(t.phase) * t.amp;
+    const ty = t.y + Math.cos(t.phase * .8) * t.amp;
+    return Math.hypot(tx - x, ty - y) <= t.r + 5;
+  });
+
+  if (idx >= 0) {
+    hits++;
+    targets.splice(idx, 1);
+
+    if (hits >= goal) {
+      finishLevel();
+      return;
+    }
+  } else {
+    toast('¡INTENTA OTRA VEZ!');
+  }
+
+  draw();
+  updateHud();
+}if(document.getElementById('game').style.display==='none')return;let r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;shots++;let idx=targets.findIndex(t=>Math.hypot(t.x-x,t.y-y)<=t.r);if(idx>=0){hits++;targets.splice(idx,1);if(hits>=goal){finishLevel();return}}else toast('¡INTENTA OTRA VEZ!');draw();updateHud()});
 function finishLevel(){clearInterval(timer);timer=null;if(animationId)cancelAnimationFrame(animationId);animationId=null;let sec=(Date.now()-started)/1000,acc=shots?hits/shots:1;let reward=Math.max(20,Math.round(100*acc+Math.max(0,70-sec)));data.coins+=reward;if(!data.completed.includes(level))data.completed.push(level);data.unlocked=Math.max(data.unlocked,Math.min(20,level+1));data.records[level]={hits,shots,time:sec};save();document.getElementById('game').style.display='none';toast(`¡NIVEL COMPLETADO! +${reward} MONEDAS`);setTimeout(()=>openPanel('levels'),700)}
 function exitGame(){clearInterval(timer);timer=null;if(animationId)cancelAnimationFrame(animationId);animationId=null;document.getElementById('game').style.display='none'}
 function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.display='block';setTimeout(()=>t.style.display='none',1700)}
