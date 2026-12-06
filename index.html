@@ -933,6 +933,353 @@ window.exitGame = function() {
     oldAnimate(now);
   };
 })();
+ 
+/* ==========================================
+   AIM ZONE - SUPERVIVENCIA PLUS
+   ENEMIGOS, BOTIQUINES Y HABILIDADES
+========================================== */
+
+(function () {
+  const oldStart = window.startLevel;
+  const oldDraw = window.draw;
+  const oldAnimate = window.animateTargets;
+  const oldExit = window.exitGame;
+
+  let medkit = null;
+  let medkitTimer = 9;
+  let abilityCooldowns = { q: 0, e: 0, r: 0 };
+  let shieldUntil = 0;
+  let abilityMessage = '';
+
+  // CONFIGURACIÓN DE HABILIDADES
+  const abilities = {
+    q: { cooldown: 10, duration: 2200 },
+    e: { cooldown: 9, duration: 0 },
+    r: { cooldown: 8, duration: 700 }
+  };
+
+  // REINICIAR AL COMENZAR UN NIVEL
+  window.startLevel = function (n) {
+    oldStart(n);
+
+    if (n < 10 || !AZ_survival.active) return;
+
+    medkit = null;
+    medkitTimer = 9;
+    shieldUntil = 0;
+    abilityMessage = '';
+    abilityCooldowns = { q: 0, e: 0, r: 0 };
+  };
+
+  // CINCO CLASES DE ENEMIGOS
+  const enemyTypes = [
+    {
+      name: 'VELOZ',
+      color: '#ffcf45',
+      hp: 65,
+      speed: 1.65,
+      radius: 10
+    },
+    {
+      name: 'TANQUE',
+      color: '#a879ff',
+      hp: 230,
+      speed: 0.55,
+      radius: 17
+    },
+    {
+      name: 'FRANCOTIRADOR',
+      color: '#43eaff',
+      hp: 85,
+      speed: 0.65,
+      radius: 12
+    },
+    {
+      name: 'ARTILLERO',
+      color: '#ff4b82',
+      hp: 110,
+      speed: 0.8,
+      radius: 14
+    },
+    {
+      name: 'SOMBRA',
+      color: '#d5d5e8',
+      hp: 95,
+      speed: 1.25,
+      radius: 12
+    }
+  ];
+
+  const originalSpawn = AZ_spawnEnemy;
+
+  AZ_spawnEnemy = function () {
+    originalSpawn();
+
+    const e = AZ_survival.enemies[
+      AZ_survival.enemies.length - 1
+    ];
+
+    if (!e) return;
+
+    let available;
+
+    if (level <= 12) {
+      available = [0, 2];
+    } else if (level <= 15) {
+      available = [0, 1, 2, 3];
+    } else {
+      available = [0, 1, 2, 3, 4];
+    }
+
+    const type = enemyTypes[
+      available[Math.floor(Math.random() * available.length)]
+    ];
+
+    e.kind = type.name;
+    e.color = type.color;
+    e.hp = type.hp + (level - 10) * 8;
+    e.maxHp = e.hp;
+    e.speed *= type.speed;
+    e.radius = type.radius;
+
+    e.fireCooldown = 3 + Math.random() * 1.5;
+  };
+
+  // HABILIDADES Q, E Y R
+  window.addEventListener('keydown', function (event) {
+    if (!AZ_survival.active || event.repeat) return;
+
+    const key = event.key.toLowerCase();
+    const now = Date.now();
+
+    if (!['q', 'e', 'r'].includes(key)) return;
+
+    event.preventDefault();
+
+    if (now < abilityCooldowns[key]) {
+      toast('HABILIDAD EN RECARGA');
+      return;
+    }
+
+    abilityCooldowns[key] = now + abilities[key].cooldown * 1000;
+
+    // Q: ESCUDO TEMPORAL
+    if (key === 'q') {
+      shieldUntil = now + abilities.q.duration;
+
+      // Impide recibir daño durante el escudo.
+      AZ_survival.lastDamage = now + 2300;
+
+      abilityMessage = '¡ESCUDO ACTIVADO!';
+      toast(abilityMessage);
+    }
+
+    // E: PULSO ENERGÉTICO
+    if (key === 'e') {
+      const p = AZ_survival.player;
+      let defeated = 0;
+
+      AZ_survival.enemies.forEach(enemy => {
+        const distance = Math.hypot(
+          enemy.x - p.x,
+          enemy.y - p.y
+        );
+
+        if (distance < 145) {
+          enemy.hp -= 70;
+
+          if (enemy.hp <= 0) defeated++;
+        }
+      });
+
+      AZ_survival.enemies =
+        AZ_survival.enemies.filter(enemy => enemy.hp > 0);
+
+      abilityMessage = '¡PULSO ENERGÉTICO!';
+      toast('¡PULSO! ENEMIGOS ELIMINADOS: ' + defeated);
+    }
+
+    // R: IMPULSO RÁPIDO
+    if (key === 'r') {
+      AZ_survival.dodgeUntil = now + abilities.r.duration;
+
+      abilityMessage = '¡IMPULSO ACTIVADO!';
+      toast(abilityMessage);
+    }
+  });
+
+  // DIBUJAR ENEMIGOS, BOTIQUÍN Y HABILIDADES
+  window.draw = function () {
+    oldDraw();
+
+    if (!AZ_survival.active) return;
+
+    const c = ctx;
+    const p = AZ_survival.player;
+
+    // APARIENCIA DISTINTA PARA CADA ENEMIGO
+    AZ_survival.enemies.forEach(e => {
+      c.save();
+      c.strokeStyle = e.color || '#ff398b';
+      c.lineWidth = 3;
+      c.shadowBlur = 14;
+      c.shadowColor = e.color || '#ff398b';
+
+      c.beginPath();
+      c.arc(e.x, e.y, e.radius + 3, 0, Math.PI * 2);
+      c.stroke();
+
+      c.fillStyle = '#ffffff';
+      c.font = 'bold 9px Arial';
+      c.textAlign = 'center';
+
+      const symbols = {
+        VELOZ: 'V',
+        TANQUE: 'T',
+        FRANCOTIRADOR: 'F',
+        ARTILLERO: 'A',
+        SOMBRA: 'S'
+      };
+
+      c.fillText(symbols[e.kind] || 'E', e.x, e.y + 3);
+      c.restore();
+    });
+
+    // BOTIQUÍN
+    if (medkit) {
+      c.save();
+      c.shadowBlur = 20;
+      c.shadowColor = '#42ff9b';
+      c.fillStyle = '#173d31';
+      c.strokeStyle = '#42ff9b';
+      c.lineWidth = 3;
+
+      c.fillRect(medkit.x - 11, medkit.y - 11, 22, 22);
+      c.strokeRect(medkit.x - 11, medkit.y - 11, 22, 22);
+
+      c.fillStyle = '#ffffff';
+      c.fillRect(medkit.x - 3, medkit.y - 8, 6, 16);
+      c.fillRect(medkit.x - 8, medkit.y - 3, 16, 6);
+      c.restore();
+    }
+
+    // ESCUDO VISUAL
+    if (Date.now() < shieldUntil) {
+      c.save();
+      c.strokeStyle = '#55eaff';
+      c.lineWidth = 4;
+      c.shadowBlur = 22;
+      c.shadowColor = '#55eaff';
+      c.beginPath();
+      c.arc(p.x, p.y, p.radius + 12, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    // PANEL DE HABILIDADES
+    c.save();
+    c.font = 'bold 12px Arial';
+    c.textAlign = 'left';
+
+    const labels = [
+      ['Q', 'ESCUDO'],
+      ['E', 'PULSO'],
+      ['R', 'IMPULSO']
+    ];
+
+    labels.forEach((item, index) => {
+      const key = item[0].toLowerCase();
+      const ready = Date.now() >= abilityCooldowns[key];
+      const x = 16 + index * 112;
+      const y = 58;
+
+      c.fillStyle = ready ? '#35eaff' : '#777788';
+      c.fillText(
+        item[0] + ' - ' + item[1],
+        x,
+        y
+      );
+
+      if (!ready) {
+        c.fillStyle = '#ffffff';
+        c.font = '10px Arial';
+        c.fillText(
+          Math.ceil((abilityCooldowns[key] - Date.now()) / 1000) + 's',
+          x,
+          y + 15
+        );
+        c.font = 'bold 12px Arial';
+      }
+    });
+
+    c.restore();
+  };
+
+  // ACTUALIZAR BOTIQUINES Y PROTEGER AL JUGADOR
+  window.animateTargets = function (now) {
+    if (!AZ_survival.active) {
+      oldAnimate(now);
+      return;
+    }
+
+    const p = AZ_survival.player;
+    const dt = Math.min(
+      (now - (window.AZ_plusFrame || now)) / 1000,
+      0.04
+    );
+
+    window.AZ_plusFrame = now;
+
+    const protectedPlayer = Date.now() < shieldUntil;
+
+    if (protectedPlayer) {
+      AZ_survival.lastDamage = Date.now() + 800;
+    }
+
+    oldAnimate(now);
+
+    if (!AZ_survival.active) return;
+
+    // APARICIÓN DE BOTIQUINES
+    medkitTimer -= dt;
+
+    if (!medkit && medkitTimer <= 0) {
+      medkit = {
+        x: 35 + Math.random() * (canvas.clientWidth - 70),
+        y: 70 + Math.random() * (canvas.clientHeight - 110)
+      };
+
+      medkitTimer = 11 + Math.random() * 5;
+    }
+
+    // RECOGER BOTIQUÍN
+    if (
+      medkit &&
+      Math.hypot(p.x - medkit.x, p.y - medkit.y) < 28
+    ) {
+      const oldHp = p.hp;
+      p.hp = Math.min(p.maxHp, p.hp + 35);
+
+      medkit = null;
+
+      if (p.hp > oldHp) {
+        toast('¡BOTIQUÍN! +35 VIDA');
+      } else {
+        toast('¡VIDA COMPLETA!');
+      }
+    }
+
+    window.draw();
+  };
+
+  // SALIR DEL NIVEL
+  window.exitGame = function () {
+    medkit = null;
+    shieldUntil = 0;
+    oldExit();
+  };
+
+})();
 </script>
 </body>
 </html>
