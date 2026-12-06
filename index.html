@@ -877,7 +877,7 @@ window.exitGame = function() {
     // Los enemigos disparan hacia el jugador
     AZ_survival.enemies.forEach(e => {
       if (e.fireCooldown === undefined) {
-       e.fireCooldown = 2.5 + Math.random() * 1.5;
+       e.fireCooldown = 5 + Math.random() * 2;
       }
 
       e.fireCooldown -= dt;
@@ -899,8 +899,8 @@ window.exitGame = function() {
         });
 
         e.fireCooldown =
-          Math.max(2.2, 3.5 - (level - 10) * 0.08)
-          + Math.random() * 0.4;
+          Math.max(4.5, 5.5 - (level - 10) * 0.08)
+          + Math.random() * 0.8;
       }
     });
 
@@ -1277,6 +1277,611 @@ window.exitGame = function() {
     medkit = null;
     shieldUntil = 0;
     oldExit();
+  };
+
+})();
+ 
+/* ==========================================
+   AIM ZONE - MODO INFINITO
+========================================== */
+
+(function () {
+
+  let infiniteActive = false;
+  let kills = 0;
+  let wave = 1;
+  let previousEnemies = new Set();
+  let spawnCalled = false;
+
+  const BEST_KEY = 'AZ_INFINITE_BEST';
+
+  function getBest() {
+    return Number(localStorage.getItem(BEST_KEY) || 0);
+  }
+
+  function saveBest() {
+    if (wave > getBest()) {
+      localStorage.setItem(BEST_KEY, String(wave));
+    }
+  }
+
+  // BOTÓN DEL MENÚ
+  const menu = document.querySelector('.menu');
+  const infiniteButton = document.createElement('button');
+
+  infiniteButton.className = 'nav';
+  infiniteButton.textContent = '♾️ MODO INFINITO';
+  infiniteButton.onclick = startInfiniteMode;
+
+  const playButton = menu.querySelector('.primary');
+  playButton.after(infiniteButton);
+
+  // INICIAR MODO INFINITO
+  window.startInfiniteMode = function () {
+    const oldUnlocked = data.unlocked;
+
+    data.unlocked = 20;
+    window.startLevel(10);
+    data.unlocked = oldUnlocked;
+    save();
+
+    if (!AZ_survival.active) {
+      toast('NO SE PUDO INICIAR EL MODO');
+      return;
+    }
+
+    infiniteActive = true;
+    kills = 0;
+    wave = 1;
+    previousEnemies = new Set();
+    spawnCalled = false;
+
+    AZ_survival.duration = 1000000000000;
+    AZ_survival.spawn = 1;
+    AZ_survival.enemies = [];
+    AZ_survival.projectiles = [];
+
+    document.getElementById('levelLabel').textContent =
+      '♾️ MODO INFINITO';
+
+    toast('¡SOBREVIVE TODO LO QUE PUEDAS!');
+
+    window.draw();
+  };
+
+  // CONTROLAR APARICIÓN Y DIFICULTAD
+  const oldSpawn = AZ_spawnEnemy;
+
+  AZ_spawnEnemy = function () {
+
+    if (
+      infiniteActive &&
+      AZ_survival.enemies.length >=
+      Math.min(4 + Math.floor(wave / 2), 12)
+    ) {
+      return;
+    }
+
+    oldSpawn();
+
+    if (!infiniteActive) return;
+
+    const e = AZ_survival.enemies[
+      AZ_survival.enemies.length - 1
+    ];
+
+    if (!e) return;
+
+    const multiplier = 1 + (wave - 1) * 0.18;
+    const speedMultiplier = Math.min(
+      1 + (wave - 1) * 0.035,
+      2.2
+    );
+
+    e.hp = Math.round(e.hp * multiplier);
+    e.maxHp = e.hp;
+    e.speed *= speedMultiplier;
+    e.radius = Math.min(e.radius + (wave - 1) * 0.35, 22);
+
+    e.fireCooldown = 5 + Math.random() * 2;
+
+    spawnCalled = true;
+  };
+
+  // CONTROLAR OLEADAS Y ELIMINACIONES
+  const oldAnimate = window.animateTargets;
+
+  window.animateTargets = function (now) {
+
+    if (!infiniteActive) {
+      oldAnimate(now);
+      return;
+    }
+
+    const before = new Set(AZ_survival.enemies);
+
+    spawnCalled = false;
+    oldAnimate(now);
+
+    // DETECTAR DERROTA
+    if (!AZ_survival.active) {
+      saveBest();
+      infiniteActive = false;
+      return;
+    }
+
+    const current = new Set(AZ_survival.enemies);
+
+    before.forEach(enemy => {
+      if (!current.has(enemy)) {
+        kills++;
+      }
+    });
+
+    // SUBIR DE OLEADA CADA 10 ELIMINACIONES
+    const newWave = Math.floor(kills / 10) + 1;
+
+    if (newWave > wave) {
+      wave = newWave;
+      saveBest();
+      toast('¡OLEADA ' + wave + '!');
+    }
+
+    // AJUSTAR FRECUENCIA DE APARICIÓN
+    if (spawnCalled) {
+      AZ_survival.spawn = Math.max(
+        0.8,
+        1.7 - (wave - 1) * 0.045
+      );
+    }
+
+    // HUD
+    document.getElementById('hud').textContent =
+      'OLEADA ' + wave +
+      ' • ELIMINADOS: ' + (kills % 10) + '/10' +
+      ' • ♥ ' + AZ_survival.player.hp +
+      ' • RÉCORD: ' + getBest();
+
+    window.draw();
+  };
+
+  // SALIR DEL MODO
+  const oldExit = window.exitGame;
+
+  window.exitGame = function () {
+    if (infiniteActive) saveBest();
+
+    infiniteActive = false;
+    oldExit();
+  };
+
+  // EVITAR QUE OTRO NIVEL HEREDÉ EL MODO
+  const oldStart = window.startLevel;
+
+  window.startLevel = function (n) {
+    infiniteActive = false;
+    oldStart(n);
+  };
+
+})();
+ 
+/* ======================================
+   AIM ZONE - OBJETIVOS DE ELIMINACIÓN
+====================================== */
+
+(function () {
+  const previousStart = window.startLevel;
+  const previousAnimate = window.animateTargets;
+
+  let enemiesBefore = new Set();
+  let kills = 0;
+  let killGoal = 10;
+  let spawnWasCalled = false;
+
+  // Detectar cada aparición de enemigos
+  const previousSpawn = AZ_spawnEnemy;
+
+  AZ_spawnEnemy = function () {
+    previousSpawn();
+    spawnWasCalled = true;
+  };
+
+  // Iniciar objetivos del nivel
+  window.startLevel = function (n) {
+    previousStart(n);
+
+    if (n < 10 || !AZ_survival.active) return;
+
+    kills = 0;
+    killGoal = 10 + (n - 10) * 2;
+    enemiesBefore = new Set();
+
+    // El nivel termina por eliminaciones, no por tiempo.
+    AZ_survival.duration = 3600;
+
+    document.getElementById('hud').textContent =
+      'ELIMINADOS: 0/' + killGoal + ' • ♥ 100';
+  };
+
+  // Contar enemigos derrotados
+  window.animateTargets = function (now) {
+    if (!AZ_survival.active) {
+      previousAnimate(now);
+      return;
+    }
+
+    spawnWasCalled = false;
+
+    previousAnimate(now);
+
+    if (!AZ_survival.active) return;
+
+    const currentEnemies = new Set(AZ_survival.enemies);
+
+    enemiesBefore.forEach(enemy => {
+      if (!currentEnemies.has(enemy)) {
+        kills++;
+      }
+    });
+
+    enemiesBefore = currentEnemies;
+
+    // Dar más tiempo entre apariciones
+    if (spawnWasCalled) {
+      AZ_survival.spawn =
+        2.2 - Math.min((level - 10) * 0.06, 0.5);
+    }
+
+    // Actualizar contador
+    document.getElementById('hud').textContent =
+      'ELIMINADOS: ' + kills + '/' + killGoal +
+      ' • ♥ ' + AZ_survival.player.hp;
+
+    // Victoria al alcanzar el objetivo
+    if (kills >= killGoal) {
+      AZ_survival.active = false;
+      AZ_oldFinish();
+      return;
+    }
+
+    // Evitar demasiados enemigos juntos
+    if (AZ_survival.enemies.length > 6) {
+      AZ_survival.spawn = Math.max(AZ_survival.spawn, 1);
+    }
+  };
+
+})();
+ 
+/* ==========================================
+   AIM ZONE - JEFE FINAL: THE OVERLORD
+========================================== */
+
+(function () {
+  const previousStart = window.startLevel;
+  const previousDraw = window.draw;
+  const previousAnimate = window.animateTargets;
+  const previousClick = window.handleArenaClick;
+  const previousExit = window.exitGame;
+  const previousSpawn = AZ_spawnEnemy;
+
+  const boss = {
+    active: false,
+    x: 0,
+    y: 0,
+    hp: 2200,
+    maxHp: 2200,
+    radius: 43,
+    bullets: [],
+    lastAttack: 0,
+    phase: 1,
+    angle: 0
+  };
+
+  // EVITAR ENEMIGOS NORMALES EN EL JEFE FINAL
+  AZ_spawnEnemy = function () {
+    if (boss.active) return;
+    previousSpawn();
+  };
+
+  // INICIAR JEFE EN EL NIVEL 20
+  window.startLevel = function (n) {
+    previousStart(n);
+
+    boss.active = false;
+    boss.bullets = [];
+
+    if (n !== 20 || !AZ_survival.active) return;
+
+    boss.active = true;
+    boss.hp = boss.maxHp;
+    boss.phase = 1;
+    boss.angle = 0;
+    boss.x = canvas.clientWidth / 2;
+    boss.y = 100;
+    boss.lastAttack = Date.now() + 1800;
+    boss.bullets = [];
+
+    AZ_survival.enemies = [];
+    AZ_survival.projectiles = [];
+    AZ_survival.duration = 3600;
+
+    toast('¡THE OVERLORD HA DESPERTADO!');
+  };
+
+  // DIBUJAR JEFE FINAL
+  window.draw = function () {
+    previousDraw();
+
+    if (!boss.active) return;
+
+    const c = ctx;
+
+    c.save();
+    c.translate(boss.x, boss.y);
+    c.rotate(boss.angle);
+
+    c.shadowBlur = 30;
+    c.shadowColor = '#ff174f';
+
+    // CUERPO
+    c.fillStyle = '#501044';
+    c.strokeStyle = '#ff286b';
+    c.lineWidth = 5;
+
+    c.beginPath();
+
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      const r = i % 2 === 0 ? boss.radius : boss.radius * 0.72;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+
+      if (i === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    }
+
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // NÚCLEO
+    c.shadowColor = '#ffffff';
+    c.fillStyle = '#ffffff';
+    c.beginPath();
+    c.arc(0, 0, 12, 0, Math.PI * 2);
+    c.fill();
+
+    c.fillStyle = '#ff174f';
+    c.beginPath();
+    c.arc(0, 0, 6, 0, Math.PI * 2);
+    c.fill();
+
+    c.restore();
+
+    // BARRA DE VIDA DEL JEFE
+    const barWidth = Math.min(canvas.clientWidth - 40, 340);
+    const barX = (canvas.clientWidth - barWidth) / 2;
+    const ratio = Math.max(0, boss.hp / boss.maxHp);
+
+    c.fillStyle = '#252535';
+    c.fillRect(barX, 18, barWidth, 15);
+
+    c.fillStyle = '#ff286b';
+    c.fillRect(barX, 18, barWidth * ratio, 15);
+
+    c.strokeStyle = '#ffffff';
+    c.strokeRect(barX, 18, barWidth, 15);
+
+    c.fillStyle = '#ffffff';
+    c.font = 'bold 13px Arial';
+    c.textAlign = 'center';
+    c.fillText(
+      'THE OVERLORD • ' + Math.ceil(boss.hp) + ' HP',
+      canvas.clientWidth / 2,
+      51
+    );
+
+    // PROYECTILES DEL JEFE
+    boss.bullets.forEach(b => {
+      c.save();
+      c.fillStyle = '#ff286b';
+      c.shadowBlur = 15;
+      c.shadowColor = '#ff286b';
+      c.beginPath();
+      c.arc(b.x, b.y, 7, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    });
+  };
+
+  // ATAQUE EN CÍRCULO
+  function radialAttack() {
+    const count = boss.phase === 3 ? 14 : 9;
+    const speed = boss.phase === 3 ? 190 : 145;
+
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 / count) * i;
+
+      boss.bullets.push({
+        x: boss.x,
+        y: boss.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        damage: 10
+      });
+    }
+  }
+
+  // ATAQUE DIRIGIDO
+  function aimedAttack() {
+    const p = AZ_survival.player;
+    const angle = Math.atan2(
+      p.y - boss.y,
+      p.x - boss.x
+    );
+
+    const spread = boss.phase === 3 ? 0.24 : 0.12;
+    const count = boss.phase === 3 ? 5 : 3;
+
+    for (let i = 0; i < count; i++) {
+      const offset = (i - (count - 1) / 2) * spread;
+
+      boss.bullets.push({
+        x: boss.x,
+        y: boss.y,
+        vx: Math.cos(angle + offset) * 210,
+        vy: Math.sin(angle + offset) * 210,
+        damage: 12
+      });
+    }
+  }
+
+  // ACTUALIZAR JEFE
+  window.animateTargets = function (now) {
+    previousAnimate(now);
+
+    if (!boss.active || !AZ_survival.active) return;
+
+    const p = AZ_survival.player;
+    const dt = Math.min(
+      (now - (window.AZ_bossFrame || now)) / 1000,
+      0.04
+    );
+
+    window.AZ_bossFrame = now;
+
+    // CAMBIAR DE FASE
+    const ratio = boss.hp / boss.maxHp;
+
+    boss.phase = ratio <= 0.3 ? 3 : ratio <= 0.65 ? 2 : 1;
+
+    // MOVIMIENTO
+    const dx = p.x - boss.x;
+    const dy = p.y - boss.y;
+    const distance = Math.max(1, Math.hypot(dx, dy));
+
+    const bossSpeed = boss.phase === 3 ? 42 : 24;
+
+    boss.x += dx / distance * bossSpeed * dt;
+    boss.y += dy / distance * bossSpeed * dt;
+
+    boss.x = Math.max(55, Math.min(canvas.clientWidth - 55, boss.x));
+    boss.y = Math.max(75, Math.min(canvas.clientHeight - 55, boss.y));
+
+    boss.angle += dt * (boss.phase === 3 ? 1.8 : 0.8);
+
+    // ATAQUES
+    if (now >= boss.lastAttack) {
+      if (boss.phase === 1) {
+        aimedAttack();
+        boss.lastAttack = now + 2400;
+      } else if (boss.phase === 2) {
+        radialAttack();
+        boss.lastAttack = now + 1900;
+      } else {
+        aimedAttack();
+        radialAttack();
+        boss.lastAttack = now + 1500;
+      }
+    }
+
+    // MOVER PROYECTILES
+    for (let i = boss.bullets.length - 1; i >= 0; i--) {
+      const b = boss.bullets[i];
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (
+        b.x < -20 || b.x > canvas.clientWidth + 20 ||
+        b.y < -20 || b.y > canvas.clientHeight + 20
+      ) {
+        boss.bullets.splice(i, 1);
+        continue;
+      }
+
+      if (
+        Math.hypot(b.x - p.x, b.y - p.y) <
+        p.radius + 7
+      ) {
+        boss.bullets.splice(i, 1);
+
+        if (Date.now() > AZ_survival.lastDamage + 700) {
+          p.hp = Math.max(0, p.hp - b.damage);
+          AZ_survival.lastDamage = Date.now();
+        }
+      }
+    }
+
+    // DERROTA DEL JUGADOR
+    if (p.hp <= 0) {
+      boss.active = false;
+      AZ_survival.active = false;
+
+      clearInterval(timer);
+      timer = null;
+
+      if (animationId) cancelAnimationFrame(animationId);
+      animationId = null;
+
+      document.getElementById('game').style.display = 'none';
+      toast('¡THE OVERLORD TE HA VENCIDO!');
+      setTimeout(() => openPanel('levels'), 1000);
+      return;
+    }
+
+    document.getElementById('hud').textContent =
+      'JEFE FINAL • FASE ' + boss.phase +
+      ' • ♥ ' + p.hp;
+
+    window.draw();
+  };
+
+  // DISPARAR AL JEFE
+  window.handleArenaClick = function (e) {
+    if (!boss.active) {
+      previousClick(e);
+      return;
+    }
+
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    shots++;
+
+    if (
+      Math.hypot(x - boss.x, y - boss.y) <= boss.radius + 12
+    ) {
+      boss.hp -= getWeaponDamage();
+
+      if (boss.hp <= 0) {
+        boss.hp = 0;
+        boss.active = false;
+        AZ_survival.active = false;
+
+        AZ_oldFinish();
+
+        document.getElementById('victoryLevel').textContent =
+          '¡THE OVERLORD DERROTADO!';
+
+        toast('¡HAS CONQUISTADO AIM ZONE!');
+        return;
+      }
+
+      toast('¡IMPACTO! ' + Math.ceil(boss.hp) + ' HP RESTANTES');
+    } else {
+      toast('¡FALLO!');
+    }
+
+    window.draw();
+  };
+
+  // SALIR DEL JEFE
+  window.exitGame = function () {
+    boss.active = false;
+    boss.bullets = [];
+    previousExit();
   };
 
 })();
