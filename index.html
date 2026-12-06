@@ -807,6 +807,125 @@ window.exitGame = function() {
   AZ_oldExit();
 };
 
+
+/* AIM ZONE - DISPAROS DE LOS ENEMIGOS */
+(function () {
+  const oldDrawSurvival = drawSurvival;
+  const oldAnimateSurvival = animateSurvival;
+
+  let lastEnemyShotFrame = null;
+
+  // Dibuja los proyectiles enemigos
+  drawSurvival = function () {
+    oldDrawSurvival();
+
+    if (!survival.active) return;
+
+    const c = ctx;
+
+    (survival.projectiles || []).forEach(b => {
+      c.save();
+      c.shadowBlur = 18;
+      c.shadowColor = '#ff3b75';
+      c.fillStyle = '#ff4b82';
+
+      c.beginPath();
+      c.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      c.fill();
+
+      c.strokeStyle = '#ffd2e3';
+      c.lineWidth = 2;
+      c.stroke();
+      c.restore();
+    });
+  };
+
+  // Añade disparos y comprueba si alcanzan al jugador
+  animateSurvival = function (now) {
+    if (!survival.active) {
+      oldAnimateSurvival(now);
+      return;
+    }
+
+    if (!survival.projectiles) survival.projectiles = [];
+
+    const dt = lastEnemyShotFrame === null
+      ? 0
+      : Math.min((now - lastEnemyShotFrame) / 1000, 0.04);
+
+    lastEnemyShotFrame = now;
+
+    const p = survival.player;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const currentTime = Date.now();
+
+    // Cada enemigo apunta hacia el jugador
+    for (const e of survival.enemies) {
+      if (e.fireCooldown === undefined) {
+        e.fireCooldown = 1.2 + Math.random() * 1.2;
+      }
+
+      e.fireCooldown -= dt;
+
+      if (e.fireCooldown <= 0) {
+        const dx = p.x - e.x;
+        const dy = p.y - e.y;
+        const distance = Math.max(1, Math.hypot(dx, dy));
+
+        const bulletSpeed = 155 + (level - 10) * 7;
+
+        survival.projectiles.push({
+          x: e.x,
+          y: e.y,
+          vx: dx / distance * bulletSpeed,
+          vy: dy / distance * bulletSpeed,
+          r: 6,
+          damage: 8 + Math.floor((level - 10) / 3)
+        });
+
+        // Disparan más seguido en niveles avanzados
+        e.fireCooldown =
+          Math.max(1.1, 2.2 - (level - 10) * 0.08)
+          + Math.random() * 0.35;
+      }
+    }
+
+    // Movimiento y colisión de proyectiles
+    for (let i = survival.projectiles.length - 1; i >= 0; i--) {
+      const b = survival.projectiles[i];
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      if (
+        b.x < -20 || b.x > w + 20 ||
+        b.y < -20 || b.y > h + 20
+      ) {
+        survival.projectiles.splice(i, 1);
+        continue;
+      }
+
+      const distance = Math.hypot(b.x - p.x, b.y - p.y);
+
+      if (distance < b.r + p.r) {
+        survival.projectiles.splice(i, 1);
+
+        if (currentTime > survival.invulnerable) {
+          p.hp = Math.max(0, p.hp - b.damage);
+          survival.invulnerable = currentTime + 600;
+
+          if (p.hp <= 0) {
+            failLevel();
+            return;
+          }
+        }
+      }
+    }
+
+    oldAnimateSurvival(now);
+  };
+})();
 </script>
 </body>
 </html>
