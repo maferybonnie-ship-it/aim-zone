@@ -111,6 +111,13 @@ button{font:inherit;color:#f6f5ff;cursor:pointer}
 <script>
 const DB='aimzone_redesign_v1';
 let data;try{data=JSON.parse(localStorage.getItem(DB))||{unlocked:1,completed:[],coins:0,owned:[0],weapon:0,records:{}}}catch(e){data={unlocked:1,completed:[],coins:0,owned:[0],weapon:0,records:{}}}
+// Compatibilidad con partidas guardadas de versiones anteriores
+if(!data.records) data.records={};
+if(!data.completed) data.completed=[];
+if(!data.owned) data.owned=[0];
+if(typeof data.coins!=='number') data.coins=0;
+if(typeof data.unlocked!=='number') data.unlocked=1;
+if(typeof data.weapon!=='number') data.weapon=0;
 const weapons=[['Pistola básica',0,'Equilibrada','Sin ventajas especiales.'],['Pistola rápida',300,'Disparo veloz','Menor estabilidad.'],['Pistola de precisión',600,'Mayor estabilidad','Disparo más lento.'],['Pistola futurista',1000,'Equilibrada','Diseño avanzado.'],['Arma legendaria',1500,'MODO ENFOQUE','Activa un enfoque temporal.']];
 const weaponDamage = [55, 105, 135, 175, 200];
 
