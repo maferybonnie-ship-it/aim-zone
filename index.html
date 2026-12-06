@@ -482,7 +482,335 @@ function returnToMenu(){
 function exitGame(){clearInterval(timer);timer=null;if(animationId)cancelAnimationFrame(animationId);animationId=null;document.getElementById('game').style.display='none'}
 function toast(s){let t=document.getElementById('toast');t.textContent=s;t.style.display='block';setTimeout(()=>t.style.display='none',1700)}
 window.addEventListener('resize',()=>{if(canvas&&document.getElementById('game').style.display!=='none')resize()});save();
-</script></body></html>
+</script>
+<script>
+// ==========================================
+// AIM ZONE - MÓDULO EXTRA DE SUPERVIVENCIA
+// NIVELES 10 AL 20
+// ==========================================
+
+const AZ_oldStartLevel = window.startLevel;
+const AZ_oldDraw = window.draw;
+const AZ_oldAnimate = window.animateTargets;
+const AZ_oldHud = window.updateHud;
+const AZ_oldClick = window.handleArenaClick;
+const AZ_oldFinish = window.finishLevel;
+const AZ_oldExit = window.exitGame;
+
+const AZ_survival = {
+  active: false,
+  player: null,
+  enemies: [],
+  keys: {},
+  elapsed: 0,
+  duration: 45,
+  spawn: 0,
+  lastDamage: 0,
+  dodgeUntil: 0,
+  dodgeReady: 0
+};
+
+// INICIAR NIVEL
+window.startLevel = function(n) {
+  AZ_survival.active = false;
+  AZ_oldStartLevel(n);
+
+  if (n < 10) return;
+
+  AZ_survival.active = true;
+  AZ_survival.player = {
+    x: canvas.clientWidth / 2,
+    y: canvas.clientHeight / 2,
+    hp: 100,
+    maxHp: 100,
+    radius: 13
+  };
+
+  AZ_survival.enemies = [];
+  AZ_survival.elapsed = 0;
+  AZ_survival.duration = 45 + (n - 10) * 8;
+  AZ_survival.spawn = 0.5;
+  AZ_survival.lastDamage = 0;
+  AZ_survival.dodgeUntil = 0;
+  AZ_survival.dodgeReady = 0;
+
+  targets = [];
+  draw();
+};
+
+// CONTROLES
+window.addEventListener('keydown', function(e) {
+  if (!AZ_survival.active) return;
+
+  const k = e.key.toLowerCase();
+
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) {
+    e.preventDefault();
+  }
+
+  AZ_survival.keys[k] = true;
+
+  if (k === ' ' && Date.now() >= AZ_survival.dodgeReady) {
+    AZ_survival.dodgeUntil = Date.now() + 300;
+    AZ_survival.dodgeReady = Date.now() + 3000;
+  }
+});
+
+window.addEventListener('keyup', function(e) {
+  AZ_survival.keys[e.key.toLowerCase()] = false;
+});
+
+// CREAR ENEMIGOS
+function AZ_spawnEnemy() {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const side = Math.floor(Math.random() * 4);
+
+  let x, y;
+
+  if (side === 0) { x = Math.random()*w; y = -20; }
+  if (side === 1) { x = w+20; y = Math.random()*h; }
+  if (side === 2) { x = Math.random()*w; y = h+20; }
+  if (side === 3) { x = -20; y = Math.random()*h; }
+
+  const hp = 100 + (level - 10) * 30;
+
+  AZ_survival.enemies.push({
+    x, y,
+    hp,
+    maxHp: hp,
+    radius: 13 + (level - 10) * 0.4,
+    speed: 38 + (level - 10) * 5
+  });
+}
+
+// DIBUJAR PERSONAJE Y ENEMIGOS
+window.draw = function() {
+  if (!ctx) return;
+
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+
+  ctx.clearRect(0, 0, w, h);
+  drawScene(ctx, w, h);
+
+  if (!AZ_survival.active) {
+    targets.forEach(t => drawTarget(ctx, t));
+    return;
+  }
+
+  const p = AZ_survival.player;
+
+  // ENEMIGOS
+  AZ_survival.enemies.forEach(e => {
+    ctx.save();
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = '#ff398b';
+    ctx.fillStyle = '#ff398b';
+
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, e.radius, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = '#252535';
+    ctx.fillRect(e.x-e.radius, e.y+e.radius+5, e.radius*2, 5);
+
+    ctx.fillStyle = '#55eaff';
+    ctx.fillRect(
+      e.x-e.radius,
+      e.y+e.radius+5,
+      e.radius*2*(e.hp/e.maxHp),
+      5
+    );
+
+    ctx.restore();
+  });
+
+  // PERSONAJE
+  ctx.save();
+  ctx.shadowBlur = 22;
+  ctx.shadowColor = '#35d9ff';
+  ctx.fillStyle = Date.now() < AZ_survival.lastDamage + 250
+    ? '#ffffff' : '#35d9ff';
+
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, p.radius, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  // BARRA DE VIDA
+  ctx.fillStyle = '#252535';
+  ctx.fillRect(16, 16, 150, 11);
+
+  ctx.fillStyle = p.hp > 35 ? '#42f59b' : '#ff426d';
+  ctx.fillRect(16, 16, 150*(p.hp/p.maxHp), 11);
+
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeRect(16, 16, 150, 11);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '12px Consolas';
+  ctx.fillText('PLAYER HP: ' + p.hp, 16, 43);
+};
+
+// MOVIMIENTO Y ACTUALIZACIÓN
+window.animateTargets = function(now) {
+  if (!canvas || document.getElementById('game').style.display === 'none') return;
+
+  if (!AZ_survival.active) {
+    AZ_oldAnimate(now);
+    return;
+  }
+
+  const p = AZ_survival.player;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+
+  const dt = lastFrame
+    ? Math.min((now-lastFrame)/1000, 0.04)
+    : 0;
+
+  lastFrame = now;
+
+  const k = AZ_survival.keys;
+
+  let dx = (k.d || k.arrowright ? 1 : 0)
+         - (k.a || k.arrowleft ? 1 : 0);
+
+  let dy = (k.s || k.arrowdown ? 1 : 0)
+         - (k.w || k.arrowup ? 1 : 0);
+
+  const length = Math.hypot(dx, dy);
+
+  if (length > 0) {
+    dx /= length;
+    dy /= length;
+  }
+
+  const dodging = Date.now() < AZ_survival.dodgeUntil;
+  const speed = dodging ? 430 : 205;
+
+  p.x = Math.max(p.radius, Math.min(
+    w-p.radius, p.x+dx*speed*dt
+  ));
+
+  p.y = Math.max(p.radius, Math.min(
+    h-p.radius, p.y+dy*speed*dt
+  ));
+
+  // APARICIÓN PROGRESIVA
+  AZ_survival.spawn -= dt;
+
+  if (AZ_survival.spawn <= 0) {
+    AZ_spawnEnemy();
+    AZ_survival.spawn = Math.max(
+      0.45,
+      1.5-(level-10)*0.075
+    );
+  }
+
+  // MOVIMIENTO DE ENEMIGOS
+  AZ_survival.enemies.forEach(e => {
+    const ex = p.x-e.x;
+    const ey = p.y-e.y;
+    const distance = Math.max(1, Math.hypot(ex, ey));
+
+    e.x += ex/distance*e.speed*dt;
+    e.y += ey/distance*e.speed*dt;
+
+    // CONTACTO CON EL PERSONAJE
+    if (
+      distance < e.radius+p.radius &&
+      Date.now() > AZ_survival.lastDamage+700 &&
+      !dodging
+    ) {
+      p.hp = Math.max(0, p.hp-15);
+      AZ_survival.lastDamage = Date.now();
+
+      if (p.hp <= 0) {
+        AZ_survival.active = false;
+        clearInterval(timer);
+        timer = null;
+
+        if (animationId) cancelAnimationFrame(animationId);
+        animationId = null;
+
+        document.getElementById('game').style.display = 'none';
+        toast('¡SUPERVIVENCIA FALLIDA!');
+        setTimeout(() => openPanel('levels'), 1000);
+        return;
+      }
+    }
+  });
+
+  // TIEMPO DE SUPERVIVENCIA
+  AZ_survival.elapsed = (Date.now()-started)/1000;
+
+  if (AZ_survival.elapsed >= AZ_survival.duration) {
+    AZ_survival.active = false;
+    AZ_oldFinish();
+    return;
+  }
+
+  draw();
+
+  document.getElementById('hud').textContent =
+    'SUPERVIVENCIA: ' +
+    formatRunTime(AZ_survival.duration-AZ_survival.elapsed) +
+    ' • ♥ ' + p.hp;
+
+  animationId = requestAnimationFrame(animateTargets);
+};
+
+// DISPARAR A LOS ENEMIGOS CON EL RATÓN
+window.handleArenaClick = function(e) {
+  if (!AZ_survival.active) {
+    AZ_oldClick(e);
+    return;
+  }
+
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX-rect.left;
+  const y = e.clientY-rect.top;
+
+  shots++;
+
+  const index = AZ_survival.enemies.findIndex(e =>
+    Math.hypot(e.x-x, e.y-y) <= e.radius+8
+  );
+
+  if (index >= 0) {
+    const enemy = AZ_survival.enemies[index];
+    enemy.hp -= getWeaponDamage();
+
+    if (enemy.hp <= 0) {
+      AZ_survival.enemies.splice(index, 1);
+      hits++;
+      toast('¡ENEMIGO ELIMINADO!');
+    } else {
+      toast('ENEMIGO: ' + enemy.hp + ' HP');
+    }
+  } else {
+    toast('¡FALLO!');
+  }
+
+  draw();
+};
+
+// SALIR SIN DEJAR EL MODO ACTIVO
+window.exitGame = function() {
+  AZ_survival.active = false;
+  AZ_oldExit();
+};
+
+</script>
+</body>
+</html>
+</body></html>
 
 
 
