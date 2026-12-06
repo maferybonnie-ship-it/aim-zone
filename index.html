@@ -1356,8 +1356,6 @@ window.exitGame = function() {
 
   // CONTROLAR APARICIÓN Y DIFICULTAD
   const oldSpawn = AZ_spawnEnemy;
-let bossPhase = 1;
-let bossRewardGiven = false;
  if (
   infiniteActive &&
   AZ_survival.enemies.length >= 35
@@ -1916,7 +1914,8 @@ window.AZ_infiniteWave = wave;
     bullets: [],
     lastAttack: 0
   };
-
+  let bossPhase = 1;
+  let bossRewardGiven = false;
   const oldSpawn = AZ_spawnEnemy;
   const oldAnimate = window.animateTargets;
   const oldDraw = window.draw;
