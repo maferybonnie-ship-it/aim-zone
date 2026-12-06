@@ -877,7 +877,7 @@ window.exitGame = function() {
     // Los enemigos disparan hacia el jugador
     AZ_survival.enemies.forEach(e => {
       if (e.fireCooldown === undefined) {
-        e.fireCooldown = 1 + Math.random();
+       e.fireCooldown = 2.5 + Math.random() * 1.5;
       }
 
       e.fireCooldown -= dt;
@@ -899,7 +899,7 @@ window.exitGame = function() {
         });
 
         e.fireCooldown =
-          Math.max(0.9, 2 - (level - 10) * 0.07)
+          Math.max(2.2, 3.5 - (level - 10) * 0.08)
           + Math.random() * 0.4;
       }
     });
